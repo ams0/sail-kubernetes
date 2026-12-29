@@ -1,0 +1,40 @@
+config:
+  parquet:
+    file_metadata_cache:
+      size_limit: 1073741824
+  catalog:
+    list: '[{name="sail", type="memory", initial_database=["default"]}]'
+extraEnv:
+  - name: AWS_REGION
+    value: eu-west-1
+  - name: COMPOSED
+    value: $(AWS_REGION)-x
+extraEnvFrom:
+  - secretRef: {name: s3, optional: true}
+extraVolumes:
+  - name: data
+    emptyDir: {}
+extraVolumeMounts:
+  - name: data
+    mountPath: /data
+worker:
+  podAnnotations: {example.com/a: b}
+  tolerations: [{key: spot, operator: Exists}]
+networkPolicy:
+  egress:
+    - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [169.254.169.254/32]}}]
+      ports: [{port: 443}, {port: 6443}]
+grpcRoute:
+  enabled: true
+  parentRefs: [{name: gw}]
+  hostnames: [sail.example.com]
+resourceQuota: {enabled: true}
+jobs:
+  once:
+    script: |
+      spark.range(10).show()
+  nightly:
+    schedule: "0 2 * * *"
+    timeZone: Europe/Amsterdam
+    file: /app/etl.py
+    activeDeadlineSeconds: 3600

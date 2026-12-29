@@ -1,0 +1,49 @@
+{{- range $name, $spec := .Values.jobs }}
+{{- $job := mergeOverwrite (deepCopy $.Values.jobDefaults) $spec }}
+{{- if not (or $job.script $job.file) }}
+{{- fail (printf "jobs.%s: set script or file" $name) }}
+{{- end }}
+{{- $fullname := printf "%s-%s" (include "sail.fullname" $) $name | trunc 51 | trimSuffix "-" }}
+{{- $podSpec := include "sail.jobSpec" (dict "root" $ "job" $job "scriptConfigMap" $fullname) }}
+{{- if $job.script }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "sail.labels" $ | nindent 4 }}
+data:
+  job.py: |
+    {{- $job.script | nindent 4 }}
+{{- end }}
+---
+apiVersion: batch/v1
+{{- if $job.schedule }}
+kind: CronJob
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "sail.labels" $ | nindent 4 }}
+spec:
+  schedule: {{ $job.schedule | quote }}
+  concurrencyPolicy: {{ $job.concurrencyPolicy }}
+  suspend: {{ $job.suspend }}
+  {{- with $job.timeZone }}
+  timeZone: {{ . | quote }}
+  {{- end }}
+  jobTemplate:
+    spec:
+      {{- $podSpec | nindent 6 }}
+{{- else }}
+kind: Job
+metadata:
+  # Jobs are immutable. The hash makes a changed job a new one, and leaves out
+  # the chart version so that a chart upgrade alone does not rerun it.
+  name: {{ $fullname }}-{{ printf "%s%s%s" (toJson $job) (include "sail.driverEnv" $) (include "sail.image" $) | sha256sum | trunc 8 }}
+  labels:
+    {{- include "sail.labels" $ | nindent 4 }}
+spec:
+  {{- $podSpec | nindent 2 }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,141 @@
+{{- if .Values.server.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "sail.fullname" . }}
+  labels:
+    {{- include "sail.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  # A Spark session lives in one pod, so there can be only one replica.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "sail.serverSelector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- with .Values.server.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- include "sail.serverSelector" . | nindent 8 }}
+        {{- include "sail.driverLabels" . | nindent 8 }}
+      {{- with .Values.server.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "sail.driverServiceAccount" . }}
+      automountServiceAccountToken: {{ eq .Values.mode "kubernetes-cluster" }}
+      # Service links add SAIL_* variables, which Sail would read as configuration.
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ .Values.server.terminationGracePeriodSeconds }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: server
+          image: {{ include "sail.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [sail]
+          args: [spark, server, --ip, "0.0.0.0", --port, "50051"]
+          ports:
+            - name: grpc
+              containerPort: 50051
+            - name: driver
+              containerPort: {{ include "sail.driverPort" . }}
+          env:
+            {{- include "sail.driverEnv" . | nindent 12 }}
+          {{- with .Values.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          startupProbe:
+            grpc:
+              port: 50051
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            grpc:
+              port: 50051
+            timeoutSeconds: 3
+          livenessProbe:
+            grpc:
+              port: 50051
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.server.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            {{- include "sail.volumeMounts" . | nindent 12 }}
+      volumes:
+        {{- include "sail.volumes" . | nindent 8 }}
+      {{- with .Values.server.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.server.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.server.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.server.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "sail.fullname" . }}
+  labels:
+    {{- include "sail.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "sail.serverSelector" . | nindent 4 }}
+  ports:
+    - name: grpc
+      port: {{ .Values.service.port }}
+      targetPort: grpc
+      appProtocol: kubernetes.io/h2c
+{{- if .Values.grpcRoute.enabled }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GRPCRoute
+metadata:
+  name: {{ include "sail.fullname" . }}
+  labels:
+    {{- include "sail.labels" . | nindent 4 }}
+  {{- with .Values.grpcRoute.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  parentRefs:
+    {{- required "grpcRoute.parentRefs is required when grpcRoute is enabled" .Values.grpcRoute.parentRefs | toYaml | nindent 4 }}
+  {{- with .Values.grpcRoute.hostnames }}
+  hostnames:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - backendRefs:
+        - name: {{ include "sail.fullname" . }}
+          port: {{ .Values.service.port }}
+{{- end }}
+{{- end }}

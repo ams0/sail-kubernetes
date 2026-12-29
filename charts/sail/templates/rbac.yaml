@@ -1,0 +1,58 @@
+{{- with .Values.serviceAccount.driver }}
+{{- if .create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "sail.driverServiceAccount" $ }}
+  labels:
+    {{- include "sail.labels" $ | nindent 4 }}
+  {{- with .annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- end }}
+{{- with .Values.serviceAccount.worker }}
+{{- if .create }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "sail.workerServiceAccount" $ }}
+  labels:
+    {{- include "sail.labels" $ | nindent 4 }}
+  {{- with .annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+automountServiceAccountToken: false
+{{- end }}
+{{- end }}
+{{- if and .Values.rbac.create (eq .Values.mode "kubernetes-cluster") }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "sail.fullname" . }}-driver
+  labels:
+    {{- include "sail.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, create, deletecollection]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "sail.fullname" . }}-driver
+  labels:
+    {{- include "sail.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "sail.driverServiceAccount" . }}
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "sail.fullname" . }}-driver
+{{- end }}

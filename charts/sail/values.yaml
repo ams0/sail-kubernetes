@@ -1,0 +1,160 @@
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: ghcr.io/ams0/sail
+  # Tags with a revision (-rN) never change. Append -py3.11, -py3.13 or -py3.14
+  # for another Python version.
+  tag: 0.8.0-r1
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# kubernetes-cluster: the driver launches worker pods on demand.
+# local: everything runs inside the server (or job) pod.
+mode: kubernetes-cluster
+
+# Sail configuration, applied to the driver and the workers. Nested keys become
+# environment variables: cluster.worker_max_count -> SAIL_CLUSTER__WORKER_MAX_COUNT.
+# Write lists as strings in Sail's own syntax. Options that the chart manages
+# (mode, kubernetes.*, and the driver/worker addresses) are rejected here.
+# https://docs.lakesail.com/sail/latest/reference/configuration/
+config:
+  cluster:
+    # Both limits apply to each Spark session, not to the whole server.
+    worker_initial_count: 1
+    worker_max_count: 4
+  execution:
+    default_parallelism: 8
+
+# Extra environment for the driver and the workers, e.g. object storage credentials.
+extraEnv: []
+extraEnvFrom: []
+
+# Extra volumes for the driver and the workers.
+extraVolumes: []
+extraVolumeMounts: []
+
+# The long-running Spark Connect server.
+server:
+  # Set to false to run only `jobs`.
+  enabled: true
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      memory: 2Gi
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+  terminationGracePeriodSeconds: 60
+
+worker:
+  resources:
+    requests:
+      cpu: "1"
+      memory: 2Gi
+    limits:
+      memory: 4Gi
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  priorityClassName: ""
+
+# Batch workloads. Each run gets its own driver and workers. With `schedule` an
+# entry is a CronJob, otherwise a Job that runs again whenever its spec changes.
+# jobs:
+#   nightly:
+#     schedule: "0 2 * * *"
+#     script: |
+#       spark.range(10).show()
+#   from-image:
+#     file: /app/etl.py
+jobs: {}
+
+# Defaults for every entry in `jobs`; an entry can override any of these.
+jobDefaults:
+  backoffLimit: 2
+  activeDeadlineSeconds: null
+  concurrencyPolicy: Forbid
+  timeZone: null
+  suspend: false
+  env: []
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      memory: 2Gi
+
+service:
+  type: ClusterIP
+  port: 50051
+  annotations: {}
+
+# Expose the server through a Gateway API gateway. Sail has no authentication,
+# so add TLS and authentication at the gateway.
+grpcRoute:
+  enabled: false
+  parentRefs: []
+  hostnames: []
+  annotations: {}
+
+serviceAccount:
+  # Used by the driver, which may create, read and delete pods in the namespace.
+  driver:
+    create: true
+    name: ""
+    annotations: {}
+  # Used by the workers, which run user code and get no Kubernetes permissions.
+  worker:
+    create: true
+    name: ""
+    annotations: {}
+rbac:
+  create: true
+
+networkPolicy:
+  enabled: true
+  # NetworkPolicy peers that may use the Spark Connect port.
+  # Do not allow the workers here: code that can reach this port controls the
+  # driver, which can create pods. `kubectl port-forward` works regardless.
+  clients:
+    - podSelector:
+        matchLabels:
+          sail-kubernetes/client: "true"
+  # NetworkPolicy egress rules for the driver and the workers. Outgoing traffic is
+  # unrestricted while this is empty. Otherwise only DNS, traffic within the
+  # release and these rules are allowed, and they must include the Kubernetes API
+  # server (for the driver) and your storage. In Cilium an ipBlock does not match the
+  # API server: allow it with a CiliumNetworkPolicy for the kube-apiserver entity.
+  egress: []
+
+# Caps the whole namespace, so enable it only if the namespace is dedicated to Sail.
+resourceQuota:
+  enabled: false
+  hard:
+    pods: "20"
+    requests.cpu: "16"
+    requests.memory: 64Gi
+
+# Size limit of the scratch volume at /tmp, which also holds spilled data.
+tmpSizeLimit: 10Gi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]

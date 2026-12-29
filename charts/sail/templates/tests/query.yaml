@@ -1,0 +1,50 @@
+{{- if .Values.server.enabled }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "sail.fullname" . }}-test
+  labels:
+    {{- include "sail.labels" . | nindent 4 }}
+    app.kubernetes.io/component: test
+    sail-kubernetes/client: "true"
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  {{- with .Values.imagePullSecrets }}
+  imagePullSecrets:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  securityContext:
+    {{- toYaml .Values.podSecurityContext | nindent 4 }}
+  containers:
+    - name: test
+      image: {{ include "sail.image" . | quote }}
+      imagePullPolicy: {{ .Values.image.pullPolicy }}
+      # The PySpark client fails under `python3 -c`, so run a file.
+      command: [sh, -c]
+      args:
+        - |
+          cat > /tmp/query.py <<'EOF'
+          from pyspark.sql import SparkSession, functions as F
+
+          spark = SparkSession.builder.remote("sc://{{ include "sail.fullname" . }}:{{ .Values.service.port }}").getOrCreate()
+          df = spark.range(1000).repartition(4).groupBy((F.col("id") % 10).alias("k")).count()
+          rows = {r["k"]: r["count"] for r in df.collect()}
+          assert rows == {k: 100 for k in range(10)}, rows
+          spark.stop()
+          print("ok")
+          EOF
+          exec python3 /tmp/query.py
+      securityContext:
+        {{- toYaml .Values.securityContext | nindent 8 }}
+      volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+  volumes:
+    - name: tmp
+      emptyDir: {}
+{{- end }}

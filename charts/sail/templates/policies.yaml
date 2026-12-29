@@ -1,0 +1,85 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "sail.fullname" . }}-driver
+  labels:
+    {{- include "sail.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "sail.driverLabels" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    {{- with .Values.networkPolicy.clients }}
+    - from:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        - port: 50051
+    {{- end }}
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "sail.workerLabels" . | nindent 14 }}
+      ports:
+        - port: {{ include "sail.driverPort" . }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "sail.fullname" . }}-worker
+  labels:
+    {{- include "sail.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "sail.workerLabels" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              sail-kubernetes/release: {{ include "sail.fullname" . }}
+      ports:
+        - port: {{ include "sail.workerPort" . }}
+{{- with .Values.networkPolicy.egress }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "sail.fullname" $ }}-egress
+  labels:
+    {{- include "sail.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      sail-kubernetes/release: {{ include "sail.fullname" $ }}
+  policyTypes: [Egress]
+  egress:
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - to:
+        - podSelector:
+            matchLabels:
+              sail-kubernetes/release: {{ include "sail.fullname" $ }}
+      ports:
+        - port: {{ include "sail.driverPort" $ }}
+        - port: {{ include "sail.workerPort" $ }}
+    {{- toYaml . | nindent 4 }}
+{{- end }}
+{{- end }}
+{{- if .Values.resourceQuota.enabled }}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: {{ include "sail.fullname" . }}
+  labels:
+    {{- include "sail.labels" . | nindent 4 }}
+spec:
+  hard:
+    {{- toYaml .Values.resourceQuota.hard | nindent 4 }}
+{{- end }}

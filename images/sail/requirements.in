@@ -1,0 +1,4 @@
+pysail==0.8.0
+pyspark-client==4.2.1
+# PySpark does not fully support pandas 3 yet.
+pandas<3

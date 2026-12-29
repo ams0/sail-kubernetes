@@ -1,0 +1,18 @@
+{{- if .Values.server.enabled }}
+Sail is starting. To connect from your machine:
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "sail.fullname" . }} 50051:{{ .Values.service.port }}
+  SPARK_CONNECT_MODE_ENABLED=1 SPARK_REMOTE=sc://localhost:50051 pyspark
+
+From inside the cluster: sc://{{ include "sail.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}
+
+Python UDFs need the same Python minor version on the client and in the image.
+Sail has no authentication. Anyone who can reach this port can run code in the
+driver and, through it, use every Secret and ServiceAccount in this namespace.
+{{- if .Values.networkPolicy.enabled }}
+Pods need the label sail-kubernetes/client=true to connect (networkPolicy.clients).
+{{- end }}
+{{- end }}
+{{- if .Values.jobs }}
+Batch jobs: kubectl -n {{ .Release.Namespace }} get jobs,cronjobs -l app.kubernetes.io/instance={{ .Release.Name }}
+{{- end }}
